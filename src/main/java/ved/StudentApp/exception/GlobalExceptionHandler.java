@@ -1,9 +1,8 @@
 package ved.StudentApp.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.ConstraintViolation;
-import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.NonNull;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -14,7 +13,6 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import java.net.URI;
@@ -26,27 +24,26 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
-    // 1. Missing Student / Book / Course -> 404 Not Found
-    @ExceptionHandler(ResourceNotFoundException.class)
-    public ProblemDetail handleResourceNotFound(
-            ResourceNotFoundException ex,
+    //(ResourceNotFoundException -> 404, DuplicateResourceException -> 409)
+    @ExceptionHandler(BusinessException.class)
+    public ProblemDetail handleBusinessException(
+            BusinessException ex,
             HttpServletRequest request) {
 
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
-        problem.setTitle("Resource Not Found");
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        problem.setTitle(ex.getStatus().getReasonPhrase());
         problem.setInstance(URI.create(request.getRequestURI()));
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
 
-    // 2. @Valid @RequestBody DTO failures -> 400 Bad Request
-    // Must @Override (not @ExceptionHandler) because ResponseEntityExceptionHandler already handles this
+    //@Valid DTO rules (e.g., blank name, invalid email, age < 5) -> 400
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex,
-            HttpHeaders headers,
-            HttpStatusCode status,
-            WebRequest request) {
+            @NonNull HttpHeaders headers,
+            @NonNull HttpStatusCode status,
+            @NonNull WebRequest request) {
 
         Map<String, String> fieldErrors = new LinkedHashMap<>();
         ex.getBindingResult().getFieldErrors()
@@ -58,46 +55,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setProperty("timestamp", Instant.now());
         problem.setProperty("fieldErrors", fieldErrors);
 
-        return ResponseEntity.badRequest().body(problem);
+        return createResponseEntity(problem, headers, status, request);
     }
 
-    // 3. @Validated + @Positive on @PathVariable (e.g., GET /api/v1/students/-5) -> 400 Bad Request
-    @ExceptionHandler(ConstraintViolationException.class)
-    public ProblemDetail handleConstraintViolation(
-            ConstraintViolationException ex,
-            HttpServletRequest request) {
-
-        Map<String, String> errors = new LinkedHashMap<>();
-        for (ConstraintViolation<?> violation : ex.getConstraintViolations()) {
-            String path = violation.getPropertyPath().toString();
-            String param = path.contains(".") ? path.substring(path.lastIndexOf('.') + 1) : path;
-            errors.put(param, violation.getMessage());
-        }
-
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.BAD_REQUEST, "Invalid request parameter");
-        problem.setTitle("Validation Failed");
-        problem.setInstance(URI.create(request.getRequestURI()));
-        problem.setProperty("timestamp", Instant.now());
-        problem.setProperty("fieldErrors", errors);
-        return problem;
-    }
-
-    // 4. Wrong parameter type (e.g., GET /api/v1/students/abc) -> 400 Bad Request
-    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ProblemDetail handleTypeMismatch(
-            MethodArgumentTypeMismatchException ex,
-            HttpServletRequest request) {
-
-        String detail = "Parameter '" + ex.getName() + "' has invalid value '" + ex.getValue() + "'";
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
-        problem.setTitle("Invalid Parameter Type");
-        problem.setInstance(URI.create(request.getRequestURI()));
-        problem.setProperty("timestamp", Instant.now());
-        return problem;
-    }
-
-    // 5. DB unique/foreign-key violations (e.g., duplicate email) -> 409 Conflict
+    //@Column(unique = true) DB constraint safety net -> 409
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrityViolation(
             DataIntegrityViolationException ex,
@@ -111,7 +72,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problem;
     }
 
-    // 6. Catch-all fallback for unexpected bugs -> 500 Internal Server Error
+    //Safety net for any unexpected crash -> 500
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGenericException(
             Exception ex,

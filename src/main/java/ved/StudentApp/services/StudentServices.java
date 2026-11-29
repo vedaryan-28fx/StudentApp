@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import ved.StudentApp.dto.student.StudentRequestDto;
 import ved.StudentApp.dto.student.StudentResponseDto;
 import ved.StudentApp.entity.Book;
+import ved.StudentApp.exception.DuplicateResourceException;
 import ved.StudentApp.mapper.StudentMapper;
 import ved.StudentApp.repository.StudentRepository;
 import ved.StudentApp.entity.Student;
@@ -35,6 +36,9 @@ public class StudentServices {
     }
     @Transactional
     public StudentResponseDto createStudent(StudentRequestDto studentDto) {
+        if (studentRepository.existsByEmail(studentDto.email())) {
+            throw new DuplicateResourceException("Student with email " + studentDto.email() + " already exists");
+        }
         Student newStudent = studentMapper.toEntity(studentDto);
         Student savedStudent = studentRepository.save(newStudent);
         return studentMapper.toStudentResponseDto(savedStudent);
@@ -44,10 +48,15 @@ public class StudentServices {
     public StudentResponseDto updateStudent(Long id, StudentRequestDto studentDto) {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
-        studentMapper.updateEntityFromRequest(studentDto, student);
-//        studentRepository.save(student);    cause of Transactional
-        return studentMapper.toStudentResponseDto(student);
 
+        // Since, Email = unique
+        boolean emailChanged = !studentDto.email().equalsIgnoreCase(student.getEmail());
+        if (emailChanged && studentRepository.existsByEmail(studentDto.email())) {
+            throw new DuplicateResourceException("Student with email " + studentDto.email() + " already exists");
+        }
+
+        studentMapper.updateEntityFromRequest(studentDto, student);
+        return studentMapper.toStudentResponseDto(student);
     }
 
     @Transactional

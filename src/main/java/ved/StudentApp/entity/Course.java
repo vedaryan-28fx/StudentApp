@@ -22,8 +22,10 @@ public class Course {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(nullable = false, length = 100)
     private String name;
 
+    @Column(nullable = false, length = 500)
     private String description;
 
     @ManyToMany(mappedBy = "courses", fetch = FetchType.LAZY)

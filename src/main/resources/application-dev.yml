@@ -1,6 +1,6 @@
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:8080/projectdb
+    url: jdbc:postgresql://localhost:5432/projectdb
     username: user
     password: pass
 
@@ -12,3 +12,7 @@ spring:
 logging:
   level:
     ved.StudentApp: DEBUG
+
+app:
+  cors:
+    allowed-origins: http://localhost:3000,http://localhost:5173
